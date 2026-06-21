@@ -1,6 +1,16 @@
 # @mongolian-payment/storepay
 
-TypeScript SDK for the [StorePay](https://storepay.mn) payment provider. Zero dependencies, dual ESM/CJS builds, automatic OAuth2 token management.
+StorePay payment SDK for Node.js — create loans, check loan status, query user possible amounts.
+
+[![npm version](https://img.shields.io/npm/v/@mongolian-payment/storepay.svg)](https://www.npmjs.com/package/@mongolian-payment/storepay)
+[![license](https://img.shields.io/npm/l/@mongolian-payment/storepay.svg)](./LICENSE)
+
+> Part of the **[mongolian-payment](https://github.com/mongolian-payment)** SDK suite.
+> Also available for Python: **[mongolian-payment-storepay](https://pypi.org/project/mongolian-payment-storepay/)** ([source](https://github.com/mongolian-payment/storepay-py)).
+
+## Requirements
+
+- Node.js >= 18.0.0 (uses native `fetch`)
 
 ## Installation
 
@@ -8,42 +18,43 @@ TypeScript SDK for the [StorePay](https://storepay.mn) payment provider. Zero de
 npm install @mongolian-payment/storepay
 ```
 
-Requires Node.js >= 18.0.0 (uses native `fetch` and `btoa`).
-
 ## Quick Start
 
 ```typescript
 import { StorePayClient } from "@mongolian-payment/storepay";
 
 const client = new StorePayClient({
-  appUsername: "your-app-username",
-  appPassword: "your-app-password",
-  username: "your-basic-auth-username",
-  password: "your-basic-auth-password",
+  appUsername: "YOUR_APP_USERNAME",
+  appPassword: "YOUR_APP_PASSWORD",
+  username: "YOUR_USERNAME",
+  password: "YOUR_PASSWORD",
   authUrl: "https://auth.storepay.mn",
   baseUrl: "https://api.storepay.mn",
-  storeId: "your-store-id",
-  callbackUrl: "https://your-site.com/callback",
+  storeId: "YOUR_STORE_ID",
+  callbackUrl: "https://yourapp.com/payment/callback",
 });
 
 // Create a loan
 const loanId = await client.loan({
-  description: "Order #1234",
+  description: "Order #12345",
   mobileNumber: "99001122",
   amount: 50000,
 });
 
 // Check loan status
 const confirmed = await client.loanCheck(String(loanId));
+if (confirmed) {
+  console.log("Loan confirmed!");
+}
 
-// Get user's possible loan amount
+// Query a user's possible loan amount
 const possibleAmount = await client.userPossibleAmount("99001122");
 
 // Clear cached tokens when done
 client.close();
 ```
 
-## Configuration from Environment
+## Configuration from Environment Variables
 
 ```typescript
 import { StorePayClient, loadConfigFromEnv } from "@mongolian-payment/storepay";
@@ -51,63 +62,57 @@ import { StorePayClient, loadConfigFromEnv } from "@mongolian-payment/storepay";
 const client = new StorePayClient(loadConfigFromEnv());
 ```
 
-Required environment variables:
+| Variable                | Description                         |
+| ----------------------- | ----------------------------------- |
+| `STOREPAY_APP_USERNAME` | OAuth app username                  |
+| `STOREPAY_APP_PASSWORD` | OAuth app password                  |
+| `STOREPAY_USERNAME`     | Basic Auth username                 |
+| `STOREPAY_PASSWORD`     | Basic Auth password                 |
+| `STOREPAY_AUTH_URL`     | Auth server URL                     |
+| `STOREPAY_BASE_URL`     | API base URL                        |
+| `STOREPAY_STORE_ID`     | Merchant store ID                   |
+| `STOREPAY_CALLBACK_URL` | Callback URL for loan notifications |
 
-| Variable | Description |
-|---|---|
-| `STOREPAY_APP_USERNAME` | OAuth app username |
-| `STOREPAY_APP_PASSWORD` | OAuth app password |
-| `STOREPAY_USERNAME` | Basic Auth username |
-| `STOREPAY_PASSWORD` | Basic Auth password |
-| `STOREPAY_AUTH_URL` | Auth server URL |
-| `STOREPAY_BASE_URL` | API base URL |
-| `STOREPAY_STORE_ID` | Merchant store ID |
-| `STOREPAY_CALLBACK_URL` | Callback URL for notifications |
+> Never hard-code credentials — load them from the environment or a secrets vault.
 
 ## API Reference
 
-### `new StorePayClient(config)`
+Authentication is automatic — the client performs an OAuth2 password-grant login on
+the first request and refreshes the token when it expires.
 
-Creates a new StorePay client. Authentication is handled automatically on the first API call.
+| Method | Description |
+|--------|-------------|
+| `loan(input)` | Create a loan request → resolves to the loan ID (`number`) |
+| `loanCheck(id)` | Check loan status → `true` if confirmed |
+| `userPossibleAmount(mobileNumber)` | Get the user's maximum possible loan amount |
+| `close()` | Clear cached authentication tokens |
 
-### `client.loan(input): Promise<number>`
+```typescript
+// loan() input fields
+const loanId = await client.loan({
+  description: "Payment for order", // loan description
+  mobileNumber: "99001122",         // customer mobile number
+  amount: 10000,                    // loan amount (number)
+});
 
-Create a loan request. Returns the loan ID.
-
-- `input.description` - Description of the loan
-- `input.mobileNumber` - Customer mobile number
-- `input.amount` - Loan amount (number)
-
-### `client.loanCheck(id): Promise<boolean>`
-
-Check the status of a loan. Returns `true` if confirmed.
-
-- `id` - The loan ID (string)
-
-### `client.userPossibleAmount(mobileNumber): Promise<number>`
-
-Get the maximum possible loan amount for a user.
-
-- `mobileNumber` - The user's mobile number
-
-### `client.close(): void`
-
-Clear cached authentication tokens. Call this when the client is no longer needed.
+const confirmed = await client.loanCheck(String(loanId));
+const amount = await client.userPossibleAmount("99001122");
+```
 
 ## Error Handling
 
-All API errors are thrown as `StorePayError` instances:
+All API errors throw `StorePayError`, which includes the HTTP status code and response body:
 
 ```typescript
-import { StorePayClient, StorePayError } from "@mongolian-payment/storepay";
+import { StorePayError } from "@mongolian-payment/storepay";
 
 try {
-  const loanId = await client.loan({ ... });
+  await client.loanCheck("invalid_id");
 } catch (err) {
   if (err instanceof StorePayError) {
-    console.error(err.message);     // Human-readable message
-    console.error(err.statusCode);  // HTTP status code (if available)
-    console.error(err.response);    // Raw API response (if available)
+    console.error(err.message);    // Human-readable message
+    console.error(err.statusCode); // HTTP status code (if available)
+    console.error(err.response);   // Raw response body (if available)
   }
 }
 ```
